@@ -17,3 +17,4 @@ copy .env.example .env
 |---|---|
 | `partie_A_langchain/` | Agents LangChain : agent simple, mémoire, tools, DuckDuckGo / Tavily / PythonREPL, middlewares (dynamic model, dynamic prompt, tool error handling, guardrails, Human In The Loop), chatbot RAG agentique |
 | `partie_B_langgraph/` | `01_langgraph_bases.ipynb` : state, reducers, arêtes conditionnelles, boucles, routeur LLM, agent ReAct à la main, checkpointer, streaming, interrupt. `02_agentic_rag_langgraph.ipynb` + `agentic_rag/` : chatbot Agentic RAG (retrieve → grade → rewrite → generate), `langgraph.json` pour LangGraph Studio (`langgraph dev`), interface `streamlit run app_streamlit.py` |
+| `partie_C_mcp/` | `mcp_server.py` (FastMCP, 2 tools, streamable-http), test avec `npx @modelcontextprotocol/inspector`, `03_mcp_agent.ipynb` et `mcp_agent_client.py` (agent LangChain via `MultiServerMCPClient`), `n8n/` (docker-compose + workflow agent n8n avec MCP Client Tool) |
