@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+.env
+*.db
+*.db-*
+doc.txt
+.langgraph_api/
+.ipynb_checkpoints/
