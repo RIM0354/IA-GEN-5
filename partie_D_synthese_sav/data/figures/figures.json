@@ -1,0 +1,14 @@
+[
+  {"id": "fig_px200_panneau", "manuel": "manuel_px200.md", "page": 1,
+   "fichier": "fig_px200_panneau.png",
+   "legende": "Panneau de commande de la PX-200 : écran LCD au centre, bouton Marche avec voyant vert à gauche, voyant Erreur orange et voyant Wi-Fi bleu à droite, bouton Annuler."},
+  {"id": "fig_px200_pictos", "manuel": "manuel_px200.md", "page": 5,
+   "fichier": "fig_px200_pictos.png",
+   "legende": "Tableau des pictogrammes de l'écran LCD de la PX-200 : goutte d'encre avec point d'exclamation = cartouche vide ; feuille avec point d'exclamation = bourrage ou bac vide ; clé plate = maintenance ; antenne Wi-Fi barrée = échec Wi-Fi."},
+  {"id": "fig_px200_cartouche", "manuel": "manuel_px200.md", "page": 8,
+   "fichier": "fig_px200_cartouche.png",
+   "legende": "Schéma de remplacement d'une cartouche PX-200 : capot avant ouvert, chariot en position centrale, flèche montrant l'insertion de la cartouche jusqu'au déclic."},
+  {"id": "fig_tv55_arriere", "manuel": "manuel_tv55.md", "page": 3,
+   "fichier": "fig_tv55_arriere.png",
+   "legende": "Face arrière du TV-55 : grilles d'aération en haut, ports HDMI 1 à 3 et prise secteur en bas à droite."}
+]

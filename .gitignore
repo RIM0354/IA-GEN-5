@@ -6,3 +6,4 @@ __pycache__/
 doc.txt
 .langgraph_api/
 .ipynb_checkpoints/
+serveur_mcp.log
