@@ -92,7 +92,8 @@ def rechercher(state: RAGState):
 PROMPT = """Tu es l'assistant du service après-vente. Réponds en français à la question du client
 en t'appuyant UNIQUEMENT sur les extraits des manuels et les figures ci-dessous.
 Explique ce que signifie le problème et donne les étapes à suivre. Cite tes sources entre parenthèses
-sous la forme (manuel, page N) et (figure id). Si l'information n'y est pas, dis-le.
+sous la forme (manuel, page N) et (figure id). N'utilise que les extraits qui concernent l'appareil du client.
+Si l'information n'y est pas, dis-le. Ne mets ni salutation ni signature.
 
 Question du client : {question}
 {photo}
@@ -109,8 +110,7 @@ def generer_reponse(state: RAGState):
     passages = "\n\n".join(f"[{d.metadata['manuel']}, page {d.metadata['page']}]\n{d.page_content}" for d in state["passages"])
     figures = "\n".join(f"[figure {d.metadata['id']}, {d.metadata['manuel']} page {d.metadata['page']}] {d.page_content}" for d in state["figures"])
     rep = llm.invoke(PROMPT.format(question=state["question"], photo=photo, passages=passages, figures=figures)).content
-    sources = sorted({f"{d.metadata['manuel']} p.{d.metadata['page']}" for d in state["passages"]} | {f"figure {d.metadata['id']}" for d in state["figures"]})
-    return {"reponse": rep + "\n\nSources consultées : " + ", ".join(sources)}
+    return {"reponse": rep}
 
 g = StateGraph(RAGState)
 g.add_node(decrire_photo); g.add_node(rechercher); g.add_node(generer_reponse)

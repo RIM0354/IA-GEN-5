@@ -58,32 +58,26 @@ def router(state: SAVState) -> Literal["agent_documentaire", "agent_garantie", "
     return END if state.get("reponse_finale") else state["agent"]
 
 # ---------- Agent documentaire (outil distant via MCP) ----------
-_doc_agent = None
-async def get_doc_agent():
-    global _doc_agent
-    if _doc_agent is None:
+# Le client MCP récupère l'outil distant rag_multimodal ; l'agent l'appelle avec des arguments construits
+# à partir de l'état (question + référence de photo). On évite ainsi qu'un petit LLM local forme mal
+# les arguments de l'appel (types erronés), ce qui rendait l'exécution aléatoire.
+_rag_tool = None
+async def get_rag_tool():
+    global _rag_tool
+    if _rag_tool is None:
         client = MultiServerMCPClient({"sav_rag": {"url": RAG_MCP_URL, "transport": "streamable_http"}})
-        tools = await client.get_tools()                 # -> [rag_multimodal]
-        _doc_agent = create_agent(llm, tools=tools, system_prompt=(
-            "Tu es l'agent documentaire du SAV. Appelle toujours l'outil rag_multimodal avec la question du client "
-            "et, s'il y en a une, la référence de la photo (paramètre image_ref). Restitue ensuite la réponse en français "
-            "en conservant les sources citées."))
-    return _doc_agent
+        _rag_tool = {t.name: t for t in await client.get_tools()}["rag_multimodal"]
+    return _rag_tool
 
 async def agent_documentaire(state: SAVState):
-    agent = await get_doc_agent()
-    content = state["question"] + (f"\n(Photo jointe : image_ref={state['image_ref']})" if state.get("image_ref") else "")
-    res = await agent.ainvoke({"messages": [HumanMessage(content)]}, config={"recursion_limit": 10})
-    calls = [tc["name"] for m in res["messages"] if m.type == "ai" for tc in m.tool_calls]
-    # on renvoie la réponse sourcée produite par l'outil distant telle quelle (sans reformulation qui perdrait les sources)
-    tool_out = [m for m in res["messages"] if m.type == "tool" and m.name == "rag_multimodal"]
-    if tool_out:
-        c = tool_out[-1].content
-        reponse = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if isinstance(b, dict))
-    else:
-        reponse = res["messages"][-1].content
+    tool = await get_rag_tool()
+    args = {"question": state["question"]}
+    if state.get("image_ref"):
+        args["image_ref"] = state["image_ref"]
+    out = await tool.ainvoke(args)          # appel via le protocole MCP (streamable-http)
+    reponse = out if isinstance(out, str) else "".join(b.get("text", "") for b in out if isinstance(b, dict))
     return {"reponse_finale": reponse,
-            "trace": state.get("trace", []) + [f"agent_documentaire : outils appelés {calls}"]}
+            "trace": state.get("trace", []) + [f"agent_documentaire : outil MCP rag_multimodal appelé avec {args}"]}
 
 # ---------- Agent garantie (outil local) ----------
 garantie_agent = create_agent(llm, tools=[consulter_garantie], system_prompt=(
