@@ -9,6 +9,7 @@ Derrière l'outil, un agent RAG (graphe LangGraph) enchaîne trois étapes :
 Lancement : python rag_multimodal_server.py   -> http://localhost:8001/mcp (streamable-http)
 """
 import base64, json, os, re
+from typing import Optional
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -121,7 +122,7 @@ rag_agent = g.compile()
 mcp = FastMCP("sav-rag-multimodal", host=os.getenv("MCP_HOST", "127.0.0.1"), port=int(os.getenv("RAG_MCP_PORT", "8001")))
 
 @mcp.tool()
-async def rag_multimodal(question: str, image_ref: str = "") -> str:
+async def rag_multimodal(question: str, image_ref: Optional[str] = None) -> str:
     """Répond à une question de dépannage à partir des manuels (passages et figures), en tenant compte
     de la photo de l'écran si une référence d'image est fournie. Renvoie une réponse sourcée."""
     print(f"[MCP] rag_multimodal(question={question!r}, image_ref={image_ref!r})")
