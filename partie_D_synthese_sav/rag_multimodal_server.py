@@ -99,7 +99,7 @@ async def rag_multimodal(question: str, image_ref: str = "") -> str:
     de la photo de l'écran si une référence d'image est fournie. Renvoie une réponse sourcée."""
     print(f"[MCP] rag_multimodal(question={question!r}, image_ref={image_ref!r})")
     content = question + (f"\nRéférence de la photo jointe : {image_ref}" if image_ref else "")
-    res = await rag_agent.ainvoke({"messages": [{"role": "user", "content": content}]})
+    res = await rag_agent.ainvoke({"messages": [{"role": "user", "content": content}]}, config={"recursion_limit": 14})
     return res["messages"][-1].content
 
 if __name__ == "__main__":

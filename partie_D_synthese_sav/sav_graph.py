@@ -73,7 +73,7 @@ async def get_doc_agent():
 async def agent_documentaire(state: SAVState):
     agent = await get_doc_agent()
     content = state["question"] + (f"\n(Photo jointe : image_ref={state['image_ref']})" if state.get("image_ref") else "")
-    res = await agent.ainvoke({"messages": [HumanMessage(content)]})
+    res = await agent.ainvoke({"messages": [HumanMessage(content)]}, config={"recursion_limit": 10})
     calls = [tc["name"] for m in res["messages"] if m.type == "ai" for tc in m.tool_calls]
     return {"reponse_finale": res["messages"][-1].content,
             "trace": state.get("trace", []) + [f"agent_documentaire : outils appelés {calls}"]}
@@ -85,7 +85,7 @@ garantie_agent = create_agent(llm, tools=[consulter_garantie], system_prompt=(
     "Si le numéro de série manque, demande-le au client."))
 
 async def agent_garantie(state: SAVState):
-    res = await garantie_agent.ainvoke({"messages": [HumanMessage(state["question"])]})
+    res = await garantie_agent.ainvoke({"messages": [HumanMessage(state["question"])]}, config={"recursion_limit": 10})
     calls = [(tc["name"], tc["args"]) for m in res["messages"] if m.type == "ai" for tc in m.tool_calls]
     return {"reponse_finale": res["messages"][-1].content,
             "trace": state.get("trace", []) + [f"agent_garantie : outils appelés {calls}"]}
