@@ -1,11 +1,10 @@
 """Serveur MCP qui publie l'outil distant `rag_multimodal`.
 
-Derrière l'outil, un agent RAG (LangChain) dispose de trois outils internes :
-  - rechercher_passages : recherche vectorielle dans les manuels (texte découpé par page)
-  - rechercher_figures  : recherche vectorielle dans les légendes des figures des manuels
-  - decrire_photo       : description de la photo jointe par le client (modèle vision Ollama si
-                          OLLAMA_VISION_MODEL est défini, sinon description pré-enregistrée)
-Il s'appuie sur ces éléments pour produire une réponse sourcée (pages et figures citées).
+Derrière l'outil, un agent RAG (graphe LangGraph) enchaîne trois étapes :
+  - decrire_photo   : description de la photo jointe par le client (modèle vision Ollama si
+                      OLLAMA_VISION_MODEL est défini, sinon description pré-enregistrée)
+  - rechercher      : recherche vectorielle des passages des manuels ET des figures (légendes)
+  - generer_reponse : réponse fondée sur ces éléments, avec les sources citées (pages et figures).
 
 Lancement : python rag_multimodal_server.py   -> http://localhost:8001/mcp (streamable-http)
 """
@@ -13,8 +12,6 @@ import base64, json, os, re
 from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain.agents import create_agent
-from langchain.tools import tool
 from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 from langchain_ollama import ChatOllama, OllamaEmbeddings
@@ -49,46 +46,76 @@ passages_store = FAISS.from_documents(load_passages(), embeddings)
 figures_store = FAISS.from_documents(load_figures(), embeddings)
 IMAGES = json.loads((DATA / "images_clients" / "images_clients.json").read_text(encoding="utf-8"))
 
-# ---------- Outils de l'agent RAG ----------
-@tool
-def rechercher_passages(requete: str) -> str:
-    """Recherche les passages des manuels les plus pertinents pour la requête."""
-    docs = passages_store.similarity_search(requete, k=3)
-    return "\n\n".join(f"(source : {d.metadata['manuel']}, page {d.metadata['page']})\n{d.page_content}" for d in docs)
+# ---------- Agent RAG multimodal (graphe LangGraph) ----------
+# decrire_photo -> rechercher (passages + figures) -> generer_reponse_sourcee
+# Un pipeline explicite est plus fiable qu'une boucle ReAct libre avec un petit modèle local.
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
 
-@tool
-def rechercher_figures(requete: str) -> str:
-    """Recherche les figures des manuels (schémas, tableaux de pictogrammes) les plus pertinentes pour la requête."""
-    docs = figures_store.similarity_search(requete, k=2)
-    return "\n".join(f"(figure {d.metadata['id']}, {d.metadata['manuel']} page {d.metadata['page']}) {d.page_content}" for d in docs)
+class RAGState(TypedDict, total=False):
+    question: str
+    image_ref: str
+    description_photo: str
+    passages: list
+    figures: list
+    reponse: str
 
-@tool
-def decrire_photo(image_ref: str) -> str:
-    """Décrit la photo de l'écran de l'appareil envoyée par le client, à partir de sa référence (ex. img_px200_01)."""
-    img = IMAGES.get(image_ref)
+llm = ChatOllama(model=MODEL, temperature=0, num_ctx=8192)
+
+def decrire_photo(state: RAGState):
+    """Décrit la photo de l'écran envoyée par le client (modèle vision si disponible, sinon description enregistrée)."""
+    ref = state.get("image_ref") or ""
+    img = IMAGES.get(ref)
     if not img:
-        return f"Aucune photo trouvée pour la référence {image_ref}."
+        return {"description_photo": ""}
     if VISION_MODEL:
         try:
             b64 = base64.b64encode((DATA / "images_clients" / img["fichier"]).read_bytes()).decode()
-            vlm = ChatOllama(model=VISION_MODEL, temperature=0)
             msg = {"role": "user", "content": [
                 {"type": "text", "text": "Décris précisément en français le pictogramme et les voyants visibles sur cet écran d'imprimante."},
                 {"type": "image", "source_type": "base64", "data": b64, "mime_type": "image/png"}]}
-            return f"Description de la photo {image_ref} (modèle vision {VISION_MODEL}) : " + vlm.invoke([msg]).content
+            return {"description_photo": ChatOllama(model=VISION_MODEL, temperature=0).invoke([msg]).content}
         except Exception as e:
-            print("[vision] échec, on utilise la description enregistrée :", e)
-    return f"Description de la photo {image_ref} : {img['description']}"
+            print("[vision] échec, description enregistrée utilisée :", e)
+    return {"description_photo": img["description"]}
 
-rag_agent = create_agent(
-    model=ChatOllama(model=MODEL, temperature=0, num_ctx=8192),
-    tools=[decrire_photo, rechercher_passages, rechercher_figures],
-    system_prompt=(
-        "Tu es l'agent RAG documentaire du SAV. Étapes : 1) si une référence de photo est fournie, appelle decrire_photo ; "
-        "2) appelle rechercher_passages et rechercher_figures avec les mots-clés de la question et de la photo ; "
-        "3) réponds en français uniquement à partir des éléments trouvés, en citant les sources sous la forme "
-        "(manuel, page N) et (figure id). Si l'information n'est pas dans les manuels, dis-le."),
-)
+def rechercher(state: RAGState):
+    """Recherche les passages des manuels et les figures pertinents (la description de la photo enrichit la requête)."""
+    requete = state["question"] + " " + state.get("description_photo", "")
+    passages = passages_store.similarity_search(requete, k=3)
+    figures = figures_store.similarity_search(requete, k=2)
+    print("[RAG] passages :", [(d.metadata["manuel"], d.metadata["page"]) for d in passages],
+          "| figures :", [d.metadata["id"] for d in figures])
+    return {"passages": passages, "figures": figures}
+
+PROMPT = """Tu es l'assistant du service après-vente. Réponds en français à la question du client
+en t'appuyant UNIQUEMENT sur les extraits des manuels et les figures ci-dessous.
+Explique ce que signifie le problème et donne les étapes à suivre. Cite tes sources entre parenthèses
+sous la forme (manuel, page N) et (figure id). Si l'information n'y est pas, dis-le.
+
+Question du client : {question}
+{photo}
+Extraits des manuels :
+{passages}
+
+Figures :
+{figures}
+
+Réponse sourcée :"""
+
+def generer_reponse(state: RAGState):
+    photo = f"Description de la photo jointe ({state['image_ref']}) : {state['description_photo']}\n" if state.get("description_photo") else ""
+    passages = "\n\n".join(f"[{d.metadata['manuel']}, page {d.metadata['page']}]\n{d.page_content}" for d in state["passages"])
+    figures = "\n".join(f"[figure {d.metadata['id']}, {d.metadata['manuel']} page {d.metadata['page']}] {d.page_content}" for d in state["figures"])
+    rep = llm.invoke(PROMPT.format(question=state["question"], photo=photo, passages=passages, figures=figures)).content
+    sources = sorted({f"{d.metadata['manuel']} p.{d.metadata['page']}" for d in state["passages"]} | {f"figure {d.metadata['id']}" for d in state["figures"]})
+    return {"reponse": rep + "\n\nSources consultées : " + ", ".join(sources)}
+
+g = StateGraph(RAGState)
+g.add_node(decrire_photo); g.add_node(rechercher); g.add_node(generer_reponse)
+g.add_edge(START, "decrire_photo"); g.add_edge("decrire_photo", "rechercher")
+g.add_edge("rechercher", "generer_reponse"); g.add_edge("generer_reponse", END)
+rag_agent = g.compile()
 
 # ---------- Serveur MCP ----------
 mcp = FastMCP("sav-rag-multimodal", host=os.getenv("MCP_HOST", "127.0.0.1"), port=int(os.getenv("RAG_MCP_PORT", "8001")))
@@ -98,9 +125,8 @@ async def rag_multimodal(question: str, image_ref: str = "") -> str:
     """Répond à une question de dépannage à partir des manuels (passages et figures), en tenant compte
     de la photo de l'écran si une référence d'image est fournie. Renvoie une réponse sourcée."""
     print(f"[MCP] rag_multimodal(question={question!r}, image_ref={image_ref!r})")
-    content = question + (f"\nRéférence de la photo jointe : {image_ref}" if image_ref else "")
-    res = await rag_agent.ainvoke({"messages": [{"role": "user", "content": content}]}, config={"recursion_limit": 14})
-    return res["messages"][-1].content
+    res = await rag_agent.ainvoke({"question": question, "image_ref": image_ref or ""})
+    return res["reponse"]
 
 if __name__ == "__main__":
     mcp.run(transport="streamable-http")

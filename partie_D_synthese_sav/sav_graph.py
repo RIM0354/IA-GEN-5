@@ -75,7 +75,14 @@ async def agent_documentaire(state: SAVState):
     content = state["question"] + (f"\n(Photo jointe : image_ref={state['image_ref']})" if state.get("image_ref") else "")
     res = await agent.ainvoke({"messages": [HumanMessage(content)]}, config={"recursion_limit": 10})
     calls = [tc["name"] for m in res["messages"] if m.type == "ai" for tc in m.tool_calls]
-    return {"reponse_finale": res["messages"][-1].content,
+    # on renvoie la réponse sourcée produite par l'outil distant telle quelle (sans reformulation qui perdrait les sources)
+    tool_out = [m for m in res["messages"] if m.type == "tool" and m.name == "rag_multimodal"]
+    if tool_out:
+        c = tool_out[-1].content
+        reponse = c if isinstance(c, str) else "".join(b.get("text", "") for b in c if isinstance(b, dict))
+    else:
+        reponse = res["messages"][-1].content
+    return {"reponse_finale": reponse,
             "trace": state.get("trace", []) + [f"agent_documentaire : outils appelés {calls}"]}
 
 # ---------- Agent garantie (outil local) ----------
